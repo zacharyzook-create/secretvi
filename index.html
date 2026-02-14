@@ -1,705 +1,183 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
-import { Switch } from "@/components/ui/switch";
-import { Search, Plus, Trash2, ExternalLink, CalendarDays, MapPin, Link2 } from "lucide-react";
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Secret VI — Arts & Culture Events</title>
 
-// Secret VI — a lightweight events board.
-// - Add VI arts & culture events
-// - Public listing with links
-// - LocalStorage persistence
-// - Search + filters + sort
-
-const STORAGE_KEY = "secretvi_events_v1";
-
-function uid() {
-  return Math.random().toString(16).slice(2) + Date.now().toString(16);
-}
-
-function toISODate(value) {
-  // Accepts YYYY-MM-DD or empty
-  if (!value) return "";
-  return value;
-}
-
-function formatDate(iso) {
-  if (!iso) return "";
-  const [y, m, d] = iso.split("-").map((x) => parseInt(x, 10));
-  if (!y || !m || !d) return iso;
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
-function safeUrl(url) {
-  if (!url) return "";
-  try {
-    const u = new URL(url);
-    return u.toString();
-  } catch {
-    // Try adding https:// if user pasted a domain
-    try {
-      const u = new URL(`https://${url}`);
-      return u.toString();
-    } catch {
-      return "";
-    }
-  }
-}
-
-const DEFAULT_CATEGORIES = [
-  "Exhibition",
-  "Opening",
-  "Talk / Lecture",
-  "Workshop",
-  "Live Music",
-  "Film",
-  "Festival",
-  "Community",
-  "Other",
-];
-
-const seed = [
-  {
-    id: uid(),
-    title: "Add your first Secret VI event",
-    date: "",
-    time: "",
-    location: "Charlotte Amalie, St. Thomas",
-    island: "St. Thomas",
-    category: "Other",
-    organizer: "",
-    link: "",
-    description:
-      "Use the + button to enter an event. Add a link (Instagram post, Eventbrite, website, etc.), and it will appear here for the public.",
-    createdAt: Date.now(),
-  },
-];
-
-function loadEvents() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return seed;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return seed;
-    return parsed;
-  } catch {
-    return seed;
-  }
-}
-
-function saveEvents(events) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
-}
-
-export default function SecretVIApp() {
-  const [events, setEvents] = useState(() => loadEvents());
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("all");
-  const [island, setIsland] = useState("all");
-  const [hidePast, setHidePast] = useState(true);
-  const [sortMode, setSortMode] = useState("soonest");
-
-  // Add dialog state
-  const [open, setOpen] = useState(false);
-  const firstFieldRef = useRef(null);
-
-  const [form, setForm] = useState({
-    title: "",
-    date: "",
-    time: "",
-    location: "",
-    island: "St. Thomas",
-    category: "Exhibition",
-    organizer: "",
-    link: "",
-    description: "",
-  });
-
-  useEffect(() => {
-    saveEvents(events);
-  }, [events]);
-
-  useEffect(() => {
-    if (open) {
-      setTimeout(() => firstFieldRef.current?.focus?.(), 50);
-    }
-  }, [open]);
-
-  const islands = useMemo(() => {
-    const base = ["St. Thomas", "St. Croix", "St. John", "Water Island", "Other"];
-    // If user typed other island values in past, include them
-    const extra = Array.from(
-      new Set(
-        events
-          .map((e) => e.island)
-          .filter(Boolean)
-          .filter((x) => !base.includes(x))
-      )
-    );
-    return [...base, ...extra];
-  }, [events]);
-
-  const categories = useMemo(() => {
-    const extra = Array.from(
-      new Set(
-        events
-          .map((e) => e.category)
-          .filter(Boolean)
-          .filter((x) => !DEFAULT_CATEGORIES.includes(x))
-      )
-    );
-    return [...DEFAULT_CATEGORIES, ...extra];
-  }, [events]);
-
-  const todayISO = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const d = String(now.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }, []);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-
-    const isPast = (ev) => {
-      if (!ev.date) return false;
-      // Compare YYYY-MM-DD strings safely
-      return ev.date < todayISO;
-    };
-
-    let list = [...events].filter((ev) => {
-      if (hidePast && isPast(ev)) return false;
-      if (category !== "all" && (ev.category || "").toLowerCase() !== category) return false;
-      if (island !== "all" && (ev.island || "") !== island) return false;
-      if (!q) return true;
-      const hay = `${ev.title || ""} ${ev.location || ""} ${ev.island || ""} ${ev.category || ""} ${ev.organizer || ""} ${ev.description || ""}`.toLowerCase();
-      return hay.includes(q);
-    });
-
-    const byDateKey = (ev) => {
-      // events without date should fall last
-      if (!ev.date) return "9999-12-31";
-      return ev.date;
-    };
-
-    if (sortMode === "soonest") {
-      list.sort((a, b) => {
-        const ak = byDateKey(a);
-        const bk = byDateKey(b);
-        if (ak !== bk) return ak.localeCompare(bk);
-        // then time
-        return (a.time || "").localeCompare(b.time || "");
-      });
-    } else if (sortMode === "latest") {
-      list.sort((a, b) => {
-        const ak = byDateKey(a);
-        const bk = byDateKey(b);
-        if (ak !== bk) return bk.localeCompare(ak);
-        return (b.time || "").localeCompare(a.time || "");
-      });
-    } else if (sortMode === "newest") {
-      list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial;
+      margin: 0;
+      color: #111;
+      background: #ffffff;
     }
 
-    return list;
-  }, [events, query, category, island, hidePast, sortMode, todayISO]);
+    header {
+      position: sticky;
+      top: 0;
+      background: rgba(255,255,255,0.95);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid #eee;
+    }
 
-  function resetForm() {
-    setForm({
-      title: "",
-      date: "",
-      time: "",
-      location: "",
-      island: "St. Thomas",
-      category: "Exhibition",
-      organizer: "",
-      link: "",
-      description: "",
-    });
-  }
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 18px 16px;
+    }
 
-  function addEvent() {
-    const title = form.title.trim();
-    const date = toISODate(form.date);
-    const link = safeUrl(form.link.trim());
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+    }
 
-    if (!title) return;
+    .sub {
+      margin-top: 6px;
+      font-size: 13px;
+      color: #666;
+    }
 
-    const ev = {
-      id: uid(),
-      title,
-      date,
-      time: form.time.trim(),
-      location: form.location.trim(),
-      island: form.island,
-      category: form.category,
-      organizer: form.organizer.trim(),
-      link,
-      description: form.description.trim(),
-      createdAt: Date.now(),
-    };
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+      margin-top: 20px;
+    }
 
-    setEvents((prev) => [ev, ...prev]);
-    resetForm();
-    setOpen(false);
-  }
-
-  function removeEvent(id) {
-    setEvents((prev) => prev.filter((e) => e.id !== id));
-  }
-
-  function clearAll() {
-    setEvents(seed);
-  }
-
-  function exportJson() {
-    const blob = new Blob([JSON.stringify(events, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "secret-vi-events.json";
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  function importJson(file) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || ""));
-        if (!Array.isArray(parsed)) return;
-        // Light validation
-        const cleaned = parsed
-          .filter((x) => x && typeof x === "object")
-          .map((x) => ({
-            id: x.id || uid(),
-            title: String(x.title || "").slice(0, 200),
-            date: String(x.date || ""),
-            time: String(x.time || ""),
-            location: String(x.location || ""),
-            island: String(x.island || "Other"),
-            category: String(x.category || "Other"),
-            organizer: String(x.organizer || ""),
-            link: safeUrl(String(x.link || "")),
-            description: String(x.description || ""),
-            createdAt: Number(x.createdAt || Date.now()),
-          }));
-        if (cleaned.length) setEvents(cleaned);
-      } catch {
-        // ignore
+    @media(min-width: 900px) {
+      .grid {
+        grid-template-columns: 320px 1fr;
       }
-    };
-    reader.readAsText(file);
-  }
+    }
 
-  return (
-    <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-30 border-b bg-background/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4">
-          <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-2xl border shadow-sm">
-              <span className="text-lg font-semibold">VI</span>
-            </div>
-            <div>
-              <h1 className="text-xl font-semibold leading-tight">Secret VI</h1>
-              <p className="text-sm text-muted-foreground">
-                Virgin Islands arts & culture events — posted by you, browsed by everyone.
-              </p>
-            </div>
-          </div>
+    .box {
+      border: 1px solid #eee;
+      border-radius: 16px;
+      padding: 16px;
+    }
 
-          <div className="flex items-center gap-2">
-            <Dialog open={open} onOpenChange={setOpen}>
-              <DialogTrigger asChild>
-                <Button className="rounded-2xl" size="sm">
-                  <Plus className="mr-2 h-4 w-4" /> Add event
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-2xl">
-                <DialogHeader>
-                  <DialogTitle>Add a Secret VI event</DialogTitle>
-                </DialogHeader>
+    .card {
+      border: 1px solid #eee;
+      border-radius: 16px;
+      padding: 14px;
+      margin: 10px 0;
+    }
 
-                <div className="grid gap-4">
-                  <div className="grid gap-2">
-                    <Label>Title</Label>
-                    <Input
-                      ref={firstFieldRef}
-                      value={form.title}
-                      onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
-                      placeholder="e.g., 81C Arts — Student Showcase Opening"
-                    />
-                  </div>
+    .meta {
+      font-size: 13px;
+      color: #666;
+      margin-top: 6px;
+    }
 
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                    <div className="grid gap-2">
-                      <Label>Date</Label>
-                      <Input
-                        type="date"
-                        value={form.date}
-                        onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))}
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label>Time</Label>
-                      <Input
-                        value={form.time}
-                        onChange={(e) => setForm((p) => ({ ...p, time: e.target.value }))}
-                        placeholder="e.g., 6:00 PM"
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label>Island</Label>
-                      <Select
-                        value={form.island}
-                        onValueChange={(v) => setForm((p) => ({ ...p, island: v }))}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select island" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {islands.map((i) => (
-                            <SelectItem key={i} value={i}>
-                              {i}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
+    input, button {
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid #ddd;
+      font-size: 14px;
+      background: white;
+    }
 
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className="grid gap-2">
-                      <Label>Category</Label>
-                      <Select
-                        value={form.category}
-                        onValueChange={(v) => setForm((p) => ({ ...p, category: v }))}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select category" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {categories.map((c) => (
-                            <SelectItem key={c} value={c}>
-                              {c}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="grid gap-2">
-                      <Label>Organizer (optional)</Label>
-                      <Input
-                        value={form.organizer}
-                        onChange={(e) => setForm((p) => ({ ...p, organizer: e.target.value }))}
-                        placeholder="e.g., 81C Arts"
-                      />
-                    </div>
-                  </div>
+    button {
+      cursor: pointer;
+    }
 
-                  <div className="grid gap-2">
-                    <Label>Location (optional)</Label>
-                    <Input
-                      value={form.location}
-                      onChange={(e) => setForm((p) => ({ ...p, location: e.target.value }))}
-                      placeholder="e.g., 81C Kronprindsens Gade, Charlotte Amalie"
-                    />
-                  </div>
+    .small {
+      font-size: 12px;
+      color: #666;
+    }
 
-                  <div className="grid gap-2">
-                    <Label>Link (Instagram / Eventbrite / website)</Label>
-                    <Input
-                      value={form.link}
-                      onChange={(e) => setForm((p) => ({ ...p, link: e.target.value }))}
-                      placeholder="Paste a URL"
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Tip: If you paste a domain without https://, we’ll add it.
-                    </p>
-                  </div>
+    a {
+      color: inherit;
+      text-decoration: underline;
+    }
+  </style>
+</head>
 
-                  <div className="grid gap-2">
-                    <Label>Description (optional)</Label>
-                    <Textarea
-                      value={form.description}
-                      onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                      placeholder="What should people know?"
-                      className="min-h-[110px]"
-                    />
-                  </div>
+<body>
 
-                  <div className="flex items-center justify-between gap-3">
-                    <Button variant="ghost" className="rounded-2xl" onClick={resetForm}>
-                      Reset
-                    </Button>
-                    <div className="flex items-center gap-2">
-                      <Button variant="outline" className="rounded-2xl" onClick={() => setOpen(false)}>
-                        Cancel
-                      </Button>
-                      <Button className="rounded-2xl" onClick={addEvent} disabled={!form.title.trim()}>
-                        Add
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </DialogContent>
-            </Dialog>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        <div className="grid gap-4 md:grid-cols-12">
-          <Card className="md:col-span-4 rounded-2xl">
-            <CardHeader>
-              <CardTitle className="text-base">Browse</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              <div className="grid gap-2">
-                <Label>Search</Label>
-                <div className="relative">
-                  <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Artist, venue, keyword…"
-                    className="pl-9"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-1">
-                <div className="grid gap-2">
-                  <Label>Category</Label>
-                  <Select value={category} onValueChange={setCategory}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="All categories" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All</SelectItem>
-                      {categories.map((c) => (
-                        <SelectItem key={c} value={c.toLowerCase()}>
-                          {c}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="grid gap-2">
-                  <Label>Island</Label>
-                  <Select value={island} onValueChange={setIsland}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="All islands" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All</SelectItem>
-                      {islands.map((i) => (
-                        <SelectItem key={i} value={i}>
-                          {i}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div className="grid gap-1">
-                  <Label className="text-sm">Hide past events</Label>
-                  <p className="text-xs text-muted-foreground">Keep the list forward-looking.</p>
-                </div>
-                <Switch checked={hidePast} onCheckedChange={setHidePast} />
-              </div>
-
-              <div className="grid gap-2">
-                <Label>Sort</Label>
-                <Select value={sortMode} onValueChange={setSortMode}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Sort" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="soonest">Soonest first</SelectItem>
-                    <SelectItem value="latest">Latest first</SelectItem>
-                    <SelectItem value="newest">Newest added</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <Separator />
-
-              <div className="grid gap-2">
-                <Label className="text-sm">Admin tools</Label>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" className="rounded-2xl" size="sm" onClick={exportJson}>
-                    Export
-                  </Button>
-
-                  <label className="inline-flex">
-                    <input
-                      type="file"
-                      accept="application/json"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) importJson(f);
-                        e.currentTarget.value = "";
-                      }}
-                    />
-                    <Button asChild variant="outline" className="rounded-2xl" size="sm">
-                      <span>Import</span>
-                    </Button>
-                  </label>
-
-                  <Button
-                    variant="destructive"
-                    className="rounded-2xl"
-                    size="sm"
-                    onClick={clearAll}
-                  >
-                    Reset all
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Events are saved in your browser (local storage). Export/Import lets you move them between machines.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="md:col-span-8 rounded-2xl">
-            <CardHeader>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <CardTitle className="text-base">Events</CardTitle>
-                  <p className="text-sm text-muted-foreground">
-                    {filtered.length} showing • {events.length} total
-                  </p>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="grid gap-3">
-              {filtered.length === 0 ? (
-                <div className="rounded-2xl border p-6 text-sm text-muted-foreground">
-                  No events match your filters. Try clearing search, switching island/category, or adding a new event.
-                </div>
-              ) : (
-                filtered.map((ev) => {
-                  const url = ev.link ? safeUrl(ev.link) : "";
-                  return (
-                    <div key={ev.id} className="rounded-2xl border p-4">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="truncate text-base font-semibold">{ev.title}</h3>
-                            {ev.category ? <Badge variant="secondary">{ev.category}</Badge> : null}
-                            {ev.island ? <Badge variant="outline">{ev.island}</Badge> : null}
-                          </div>
-
-                          <div className="mt-2 grid gap-1 text-sm text-muted-foreground">
-                            {ev.date ? (
-                              <div className="inline-flex items-center gap-2">
-                                <CalendarDays className="h-4 w-4" />
-                                <span>
-                                  {formatDate(ev.date)}{ev.time ? ` • ${ev.time}` : ""}
-                                </span>
-                              </div>
-                            ) : null}
-
-                            {ev.location ? (
-                              <div className="inline-flex items-center gap-2">
-                                <MapPin className="h-4 w-4" />
-                                <span className="truncate">{ev.location}</span>
-                              </div>
-                            ) : null}
-
-                            {ev.organizer ? (
-                              <div className="inline-flex items-center gap-2">
-                                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                  By
-                                </span>
-                                <span>{ev.organizer}</span>
-                              </div>
-                            ) : null}
-                          </div>
-
-                          {ev.description ? (
-                            <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">{ev.description}</p>
-                          ) : null}
-
-                          {url ? (
-                            <div className="mt-3 flex flex-wrap items-center gap-2">
-                              <Link2 className="h-4 w-4 text-muted-foreground" />
-                              <a
-                                href={url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="break-all text-sm font-medium underline underline-offset-4"
-                              >
-                                {url}
-                              </a>
-                              <ExternalLink className="h-4 w-4 text-muted-foreground" />
-                            </div>
-                          ) : null}
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-2">
-                          <Button
-                            variant="outline"
-                            className="rounded-2xl"
-                            size="sm"
-                            onClick={() => removeEvent(ev.id)}
-                            title="Remove"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-
-              <div className="pt-2 text-xs text-muted-foreground">
-                <p>
-                  Want this to be truly public? Next step is wiring a tiny database (Supabase/Firebase) and a simple admin login.
-                  This version keeps it lightweight and local so you can start immediately.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <footer className="mx-auto mt-10 max-w-6xl pb-10 text-center text-xs text-muted-foreground">
-          <p>Secret VI — a simple events board for Virgin Islands arts & culture.</p>
-        </footer>
-      </main>
+<header>
+  <div class="wrap">
+    <h1>Secret VI</h1>
+    <div class="sub">
+      Virgin Islands arts & culture events — sourced from public listings + community suggestions.
     </div>
-  );
-}
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="grid">
+
+    <!-- LEFT COLUMN -->
+    <aside class="box">
+      <strong>Event Sources</strong>
+
+      <ul id="sources" style="margin-top:10px; padding-left:16px;"></ul>
+
+      <hr style="margin:16px 0; border:none; border-top:1px solid #eee;" />
+
+      <strong>Suggest an Event</strong>
+
+      <div class="small" style="margin-top:6px;">
+        Submissions are reviewed before publishing.
+      </div>
+
+      <form id="suggest" style="display:grid; gap:10px; margin-top:12px;">
+        <input name="title" placeholder="Event title" required />
+        <input name="date" placeholder="Date (e.g., 2026-03-12)" />
+        <input name="island" placeholder="Island (St. Thomas / St. Croix / ...)" />
+        <input name="location" placeholder="Location / venue" />
+        <input name="link" placeholder="Link (Instagram/Eventbrite/etc.)" required />
+        <button type="submit">Submit</button>
+        <div id="suggestStatus" class="small"></div>
+      </form>
+    </aside>
+
+    <!-- RIGHT COLUMN -->
+    <section class="box">
+      <strong>Imported Events</strong>
+      <div class="small" style="margin-top:6px;">
+        This version links to public calendars. Next step: auto-import feeds.
+      </div>
+
+      <div id="events"></div>
+    </section>
+
+  </div>
+
+</main>
+
+<script>
+
+const SOURCES = [
+  { name: "St Croix Calendar", url: "https://stxcalendar.com/events-calendar/" },
+  { name: "VI Now Calendar", url: "https://www.vinow.com/calendar/" },
+  { name: "St. Thomas Visitor’s Guide Events", url: "https://www.stthomasvisitorsguide.com/events-calendar" },
+  { name: "My VI App Events", url: "https://www.myviapp.com/all-events/" },
+  { name: "Saint John Island Guide Events", url: "https://saintjohnislandguide.com/events/" }
+];
+
+// Render source links
+document.getElementById("sources").innerHTML =
+  SOURCES.map(s =>
+    `<li style="margin:6px 0;">
+      <a href="${s.url}" target="_blank">${s.name}</a>
+     </li>`
+  ).join("");
+
+// Simple placeholder for event suggestions
+const form = document.getElementById("suggest");
+const status = document.getElementById("suggestStatus");
+
+form.addEventListener("submit", function(e) {
+  e.preventDefault();
+  status.textContent = "Suggestion received. (Admin wiring next step.)";
+  form.reset();
+});
+
+</script>
+
+</body>
+</html>
